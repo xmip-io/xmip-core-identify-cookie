@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// A Party's bytes and text are read here: every offset, length and index is
+// checked and refused when it does not fit, never wrapped or a panic.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Identify by cookie: one named cookie is the claim.
 //!
@@ -99,7 +102,7 @@ fn unquote(value: &str) -> &str {
 
 impl TransportIdentifier for CookieIdentifier {
     fn mechanism(&self) -> Mechanism {
-        crate::mechanism()
+        mechanism()
     }
 
     fn identify(&self, arrival: &StreamArrival<'_>) -> Result<Option<Presented>, IdentifyError> {
@@ -147,7 +150,7 @@ mod tests {
     }
 
     fn party() -> CookieIdentifier {
-        CookieIdentifier::named("party").expect("a name")
+        CookieIdentifier::named("party").expect("party should be a cookie name")
     }
 
     #[test]
@@ -155,7 +158,10 @@ mod tests {
         let facts = header("theme=dark; party=party-x; broken; lang=sv");
         let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
 
-        let claim = party().identify(&arrival).expect("read").expect("a claim");
+        let claim = party()
+            .identify(&arrival)
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.mechanism.name(), "cookie");
         assert_eq!(claim.value, "party-x");
@@ -172,7 +178,10 @@ mod tests {
         let facts = header("party=\"party-x\";party=party-y");
         let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
 
-        let claim = party().identify(&arrival).expect("read").expect("a claim");
+        let claim = party()
+            .identify(&arrival)
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "party-x");
     }
@@ -182,7 +191,12 @@ mod tests {
         let facts = header("Party=party-x");
         let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
 
-        assert!(party().identify(&arrival).expect("read").is_none());
+        assert!(
+            party()
+                .identify(&arrival)
+                .expect("the arrival should be read")
+                .is_none()
+        );
     }
 
     #[test]
@@ -191,8 +205,18 @@ mod tests {
         let with_other = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &other);
         let bare = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &[]);
 
-        assert!(party().identify(&with_other).expect("read").is_none());
-        assert!(party().identify(&bare).expect("read").is_none());
+        assert!(
+            party()
+                .identify(&with_other)
+                .expect("the arrival should be read")
+                .is_none()
+        );
+        assert!(
+            party()
+                .identify(&bare)
+                .expect("the arrival should be read")
+                .is_none()
+        );
     }
 
     #[test]
@@ -200,14 +224,17 @@ mod tests {
         let facts = header("party=; theme=dark");
         let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
 
-        let failure = party().identify(&arrival).expect_err("empty");
+        let failure = party()
+            .identify(&arrival)
+            .expect_err("an empty cookie should be refused");
 
         assert_eq!(failure.to_string(), "the cookie party is present and empty");
     }
 
     #[test]
     fn a_name_no_cookie_could_carry_is_refused_when_the_identifier_is_built() {
-        let failure = CookieIdentifier::named("part ner").expect_err("a space");
+        let failure = CookieIdentifier::named("part ner")
+            .expect_err("a name holding a space should be refused");
 
         assert!(failure.message.contains("cannot"), "{failure}");
         assert!(CookieIdentifier::named("  ").is_err());
@@ -218,6 +245,11 @@ mod tests {
         let facts = header("party=party-x");
         let arrival = StreamArrival::new(Arriving::Scheduled, "https://party/out", &facts);
 
-        assert!(party().identify(&arrival).expect("read").is_none());
+        assert!(
+            party()
+                .identify(&arrival)
+                .expect("the arrival should be read")
+                .is_none()
+        );
     }
 }
